@@ -42,7 +42,7 @@ export default function SettingsView() {
   }, []);
 
   const exportData = async () => {
-    const backup: Backup = {
+    const backup = await db.transaction('r', db.tables, async (): Promise<Backup> => ({
       version: 1,
       exportedAt: Date.now(),
       spaces: await db.spaces.toArray(),
@@ -51,7 +51,7 @@ export default function SettingsView() {
       templates: await db.templates.toArray(),
       settings: await db.settings.toArray(),
       blocks: await db.blocks.toArray(),
-    };
+    }));
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -67,11 +67,13 @@ export default function SettingsView() {
       const text = await file.text();
       const data = JSON.parse(text) as Backup;
       if (data.version !== 1 || !Array.isArray(data.pages)) throw new Error('bad shape');
-      await db.transaction('rw', db.spaces, db.pages, db.tags, db.templates, async () => {
+      await db.transaction('rw', [db.spaces, db.pages, db.tags, db.templates, db.settings, db.blocks], async () => {
         if (data.spaces) await db.spaces.bulkPut(data.spaces);
         if (data.pages) await db.pages.bulkPut(data.pages);
         if (data.tags) await db.tags.bulkPut(data.tags);
         if (data.templates) await db.templates.bulkPut(data.templates);
+        if (data.settings) await db.settings.bulkPut(data.settings);
+        if (data.blocks) await db.blocks.bulkPut(data.blocks);
       });
       toastBus.success(`Imported ${data.pages.length} notes`);
     } catch {
