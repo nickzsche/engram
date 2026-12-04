@@ -40,8 +40,12 @@ Other scripts:
 
 ```bash
 npm run typecheck # tsc --noEmit
+npm test          # Node service-worker tests + Bun unit tests (install Bun first)
 npm run icons     # regenerate PWA PNG icons (pure Node, no deps)
 ```
+
+Tests cover the service-worker cache policy, graph, ranked search, writing statistics,
+wiki links, templates and utility functions. CI also type-checks and builds the app.
 
 First launch seeds a small set of demo spaces and notes so nothing is empty. They already contain real wikilinks, so backlinks and the graph are populated from the first minute. Delete them whenever you like — or wipe everything from **Settings → Danger zone**. Seeding only ever runs once and never overwrites existing data.
 
