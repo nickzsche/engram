@@ -49,6 +49,10 @@ wiki links, templates and utility functions. CI also type-checks and builds the 
 
 First launch seeds a small set of demo spaces and notes so nothing is empty. They already contain real wikilinks, so backlinks and the graph are populated from the first minute. Delete them whenever you like — or wipe everything from **Settings → Danger zone**. Seeding only ever runs once and never overwrites existing data.
 
+### Backup safety
+
+Import validates the version and records before changing IndexedDB. The review screen shows the record counts and requires an explicit merge confirmation. Matching IDs are replaced, unrelated records remain, and the merge is transactional. Export the current workspace before merging if you need a recovery copy.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |

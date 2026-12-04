@@ -5,18 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, Upload, Database, WifiOff, AlertTriangle, Sparkles } from 'lucide-react';
 import { db } from '@/lib/db';
 import { toastBus } from '@/lib/toast';
-import type { Page, Space, Tag, Template, Settings, Block } from '@/types';
-
-interface Backup {
-  version: 1;
-  exportedAt: number;
-  spaces: Space[];
-  pages: Page[];
-  tags: Tag[];
-  templates: Template[];
-  settings: Settings[];
-  blocks?: Block[];
-}
+import { parseBackup, backupSummary, type Backup } from '@/lib/backup';
 
 export default function SettingsView() {
   const all = useLiveQuery(
@@ -32,6 +21,8 @@ export default function SettingsView() {
   const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [pendingBackup, setPendingBackup] = useState<Backup | null>(null);
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     if (navigator.storage?.estimate) {
@@ -62,22 +53,34 @@ export default function SettingsView() {
     toastBus.success('Backup downloaded');
   };
 
-  const importData = async (file: File) => {
+  const reviewBackup = async (file: File) => {
+    setPendingBackup(null);
     try {
-      const text = await file.text();
-      const data = JSON.parse(text) as Backup;
-      if (data.version !== 1 || !Array.isArray(data.pages)) throw new Error('bad shape');
+      setPendingBackup(parseBackup(await file.text()));
+    } catch {
+      toastBus.error('Import failed — not a valid ENGRAM backup');
+    }
+  };
+
+  const importData = async () => {
+    if (!pendingBackup || importing) return;
+    const data = pendingBackup;
+    setImporting(true);
+    try {
       await db.transaction('rw', [db.spaces, db.pages, db.tags, db.templates, db.settings, db.blocks], async () => {
-        if (data.spaces) await db.spaces.bulkPut(data.spaces);
-        if (data.pages) await db.pages.bulkPut(data.pages);
-        if (data.tags) await db.tags.bulkPut(data.tags);
-        if (data.templates) await db.templates.bulkPut(data.templates);
-        if (data.settings) await db.settings.bulkPut(data.settings);
+        await db.spaces.bulkPut(data.spaces);
+        await db.pages.bulkPut(data.pages);
+        await db.tags.bulkPut(data.tags);
+        await db.templates.bulkPut(data.templates);
+        await db.settings.bulkPut(data.settings);
         if (data.blocks) await db.blocks.bulkPut(data.blocks);
       });
+      setPendingBackup(null);
       toastBus.success(`Imported ${data.pages.length} notes`);
     } catch {
-      toastBus.error('Import failed — not an ENGRAM backup');
+      toastBus.error('Import failed — no changes were saved');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -109,7 +112,7 @@ export default function SettingsView() {
           <button className="btn-primary" onClick={() => void exportData()}>
             <Download size={15} /> Export JSON
           </button>
-          <button className="btn-secondary" onClick={() => fileRef.current?.click()}>
+          <button className="btn-secondary" disabled={importing} onClick={() => fileRef.current?.click()}>
             <Upload size={15} /> Import JSON
           </button>
           <input
@@ -119,11 +122,22 @@ export default function SettingsView() {
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) void importData(file);
+              if (file && !importing) void reviewBackup(file);
               e.target.value = '';
             }}
           />
         </div>
+        {pendingBackup && (
+          <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4" role="region" aria-label="Review backup import">
+            <p className="text-sm font-semibold text-ink-200">Review backup</p>
+            <p className="mt-1 text-sm text-ink-400">{backupSummary(pendingBackup)}</p>
+            <p className="mt-2 text-xs text-ink-400">Merges by record ID. Matching records, including notes, will be replaced; other local records stay. Export your current data first if you need a recovery copy.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className="btn-primary" disabled={importing} onClick={() => void importData()}>{importing ? 'Importing…' : 'Merge backup'}</button>
+              <button className="btn-secondary" disabled={importing} onClick={() => setPendingBackup(null)}>Cancel</button>
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="glass-card mb-4 !p-5">
